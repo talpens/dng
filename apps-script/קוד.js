@@ -4,13 +4,16 @@
  */
 
 const TZ = 'Asia/Jerusalem';
-const SLOTS = [
-  { id: 'sun-am', dow: 0, day: 'ראשון', part: 'בוקר', from: '10:00', to: '13:00' },
-  { id: 'sun-pm', dow: 0, day: 'ראשון', part: 'ערב',  from: '19:00', to: '22:00' },
-  { id: 'tue-pm', dow: 2, day: 'שלישי', part: 'ערב',  from: '19:00', to: '22:00' },
-  { id: 'wed-am', dow: 3, day: 'רביעי', part: 'בוקר', from: '10:00', to: '13:00' },
-  { id: 'wed-pm', dow: 3, day: 'רביעי', part: 'ערב',  from: '19:00', to: '22:00' },
+/* ברירת המחדל. בפועל הימים, השעות והמקומות נשמרים בגיליון Settings (SLOTS) ונערכים במסך "ניהול ← הגדרות". */
+const DEF_SLOTS = [
+  { id: 'sun-am', dow: 0, from: '10:00', to: '13:00' },
+  { id: 'sun-pm', dow: 0, from: '19:00', to: '22:00' },
+  { id: 'tue-pm', dow: 2, from: '19:00', to: '22:00' },
+  { id: 'wed-am', dow: 3, from: '10:00', to: '13:00' },
+  { id: 'wed-pm', dow: 3, from: '19:00', to: '22:00' },
 ];
+const DAYS_HE = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+let SLOTS = [], ALL_SLOTS = [], RULES = { am: '19:00', pm: '10:00' }; // נטענים מ-Settings בתוך load_ (useSettings_)
 const SHEETS = {
   Students:  ['token', 'name', 'phone', 'slot', 'status', 'since', 'bonus', 'requestedAt', 'note'],
   Invites:   ['token', 'label', 'createdAt', 'slot'],
@@ -105,9 +108,9 @@ function doGet(e) {
   catch (err) { t = HtmlService.createTemplateFromFile('Index.html'); }
   const token = clean_(e.parameter.t), admin = clean_(e.parameter.admin), ws = clean_(e.parameter.w), tch = clean_(e.parameter.m);
   // המצב הראשון נשלח יחד עם הדף, כדי שלא יהיה עוד סיבוב לשרת אחרי שהדף נטען.
-  let state = null;
-  try { state = admin ? adminState(admin, 0) : token ? studentState(token) : tch ? teacherState(tch) : ws ? wsPublicState(ws) : null; } catch (err) { console.log('boot state failed: ' + err); }
-  t.boot = JSON.stringify({ token, admin, ws, tch, state }).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  let state = null, week = 0;
+  try { week = admin || token ? bootWeek_() : 0; state = admin ? adminState(admin, week) : token ? studentState(token) : tch ? teacherState(tch) : ws ? wsPublicState(ws) : null; } catch (err) { console.log('boot state failed: ' + err); }
+  t.boot = JSON.stringify({ token, admin, ws, tch, week, state }).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
   return t.evaluate()
     .setTitle('שיעורים – סטודיו DNG')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
@@ -237,20 +240,56 @@ function ilNow0_() {
   return { date: p[0], min: (+p[1]) * 60 + (+p[2]), dow: (+p[3]) % 7 };
 }
 function addDays_(iso, n) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function weekOf_(iso) { return addDays_(iso, -new Date(iso + 'T12:00:00Z').getUTCDay()); }
 function weekStart_(off) { const n = ilNow_(); return addDays_(n.date, -n.dow + 7 * (off || 0)); }
-function slotById_(id) { return SLOTS.find(s => s.id === id); }
-function lesson_(key) { const wk = key.slice(0, 10), s = slotById_(key.slice(11)); return { wk, s, date: s ? addDays_(wk, s.dow) : wk }; }
+function partOf_(from) { const h = +String(from).slice(0, 2); return h < 12 ? 'בוקר' : h < 17 ? 'צהריים' : 'ערב'; }
+function slotSort_(a, b) { return a.dow - b.dow || a.from.localeCompare(b.from); }
+/** טוען את השיעורים ואת כללי הביטול מההגדרות. חייב לרוץ לפני כל שימוש ב-SLOTS (load_ עושה את זה). */
+function useSettings_(set) {
+  let raw = null;
+  try { raw = JSON.parse(set.SLOTS || 'null'); } catch (e) { console.log('bad SLOTS: ' + e); }
+  if (!Array.isArray(raw) || !raw.length) raw = DEF_SLOTS;
+  ALL_SLOTS = raw.map(s => Object.assign({}, s, { seats: +s.seats || +set.SEATS || 8, on: s.on !== false, day: DAYS_HE[s.dow], part: partOf_(s.from), hist: s.hist || [] })).sort(slotSort_);
+  ALL_SLOTS.forEach(s => { s.name0 = s.day + ' ' + s.part; });
+  SLOTS = ALL_SLOTS.filter(s => s.on);
+  // שני שיעורים באותו יום ובאותו חלק של היום: השעה נכנסת לשם, כדי שהתשלומים והייבוא לא יתבלבלו ביניהם
+  SLOTS.forEach(s => { if (SLOTS.filter(x => x.name0 === s.name0).length > 1) s.part += ' ' + s.from; });
+  RULES = { am: hm_(set.CANCEL_AM) || '19:00', pm: hm_(set.CANCEL_PM) || '10:00' };
+}
+function hm_(x) { const m = /^(\d{1,2}):(\d{2})$/.exec(String(x || '')); return m && +m[1] < 24 && +m[2] < 60 ? ('0' + m[1]).slice(-2) + ':' + m[2] : ''; }
+function slotById_(id) { return ALL_SLOTS.find(s => s.id === id); }
+function activeSlot_(id) { return SLOTS.find(s => s.id === id); }
+/** השיעור כפי שהיה בשבוע מסוים: שינוי של יום או שעה חל משבוע מסוים והלאה, והעבר נשאר כמו שהיה. */
+function slotAt_(s, wk) {
+  const h = s && s.hist.find(x => wk < x.until);
+  return h ? Object.assign({}, s, { dow: h.dow, from: h.from, to: h.to, day: DAYS_HE[h.dow], part: partOf_(h.from) }) : s;
+}
+/** השיעורים שמתקיימים בשבוע מסוים, לפי סדר הימים. */
+function weekSlots_(wk) { return SLOTS.filter(s => !s.start || wk >= s.start).map(s => slotAt_(s, wk)).sort(slotSort_); }
+function when_(s) { return { day: s.day, part: s.part, from: s.from, to: s.to }; }
+/** השבוע שהאפליקציה נפתחת עליו: אם כל מה שהיה השבוע כבר נגמר, השבוע הבא. */
+function bootWeek_() {
+  const D = load_(), wk = weekStart_(0), end = addDays_(wk, 7);
+  return weekSlots_(wk).every(s => ended_(wk + '_' + s.id)) && !D.ws.some(w => w.date >= wk && w.date < end && !wsEnded_(w)) ? 1 : 0;
+}
+function lesson_(key) { const wk = key.slice(0, 10), s = slotAt_(slotById_(key.slice(11)), wk); return { wk, s, date: s ? addDays_(wk, s.dow) : wk }; }
 function toMin_(hhmm) { const p = hhmm.split(':'); return (+p[0]) * 60 + (+p[1]); }
 function started_(key) { const L = lesson_(key), n = ilNow_(); if (!L.s) return true; return L.date < n.date || (L.date === n.date && n.min >= toMin_(L.s.from)); }
 function ended_(key) { const L = lesson_(key), n = ilNow_(); if (!L.s) return true; return L.date < n.date || (L.date === n.date && n.min >= toMin_(L.s.to)); }
-function absDeadline_(key) { const L = lesson_(key); if (!L.s) return null; return toMin_(L.s.from) < 720 ? { date: addDays_(L.date, -1), min: 19 * 60, txt: 'עד 19:00 ביום הקודם' } : { date: L.date, min: 10 * 60, txt: 'עד 10:00 באותו יום' }; }
+function absDeadline_(key) {
+  const L = lesson_(key); if (!L.s) return null;
+  if (toMin_(L.s.from) < 720) return { date: addDays_(L.date, -1), min: toMin_(RULES.am), txt: 'עד ' + RULES.am + ' ביום הקודם' };
+  const t = toMin_(RULES.pm) > toMin_(L.s.from) ? L.s.from : RULES.pm; // לא אחרי שהשיעור כבר התחיל
+  return { date: L.date, min: toMin_(t), txt: 'עד ' + t + ' באותו יום' };
+}
 function absLate_(key) { const d = absDeadline_(key), n = ilNow_(); if (!d) return true; return n.date > d.date || (n.date === d.date && n.min >= d.min); }
 function slotName_(id) { const s = slotById_(id); return s ? s.day + ' ' + s.part : id; }
 function fmtD_(iso) { const p = iso.split('-'); return (+p[2]) + '.' + (+p[1]); }
 
 /* ===================== domain ===================== */
 /** fresh=true: לקרוא מהגיליון (לפני כתיבה). אחרת: מהמטמון אם יש. */
-function load_(fresh, lists) {
+function load_(fresh, lists) { const D = load0_(fresh, lists); useSettings_(D.set); return D; }
+function load0_(fresh, lists) {
   let ver = null;
   if (fresh && lists) { // פעולה שכותבת: מהמטמון, ורק הגיליונות שהפעולה נוגעת בהם נקראים מחדש (במקום כל 13)
     const hit = cacheGet_();
@@ -279,7 +318,7 @@ function seat_(D, key) {
   const absent = regs.filter(s => D.abs.some(a => a.token === s.token && a.lessonKey === key));
   const mkOk = D.mk.filter(m => m.lessonKey === key && m.status === 'ok');
   const cancelled = cancelled_(D, key);
-  return { regs, absent, mkOk, cancelled, free: cancelled ? 0 : Math.max(0, seats_(D) - regs.length + absent.length - mkOk.length) };
+  return { regs, absent, mkOk, cancelled, total: L.s.seats, free: cancelled ? 0 : Math.max(0, L.s.seats - regs.length + absent.length - mkOk.length) };
 }
 function credits_(D, token) {
   const st = D.stu.find(s => s.token === token); if (!st || st.status !== 'approved') return 0;
@@ -308,16 +347,16 @@ function studentState_(D, token) {
   const st = D.stu.find(s => s.token === token);
   const occupancy = {}; SLOTS.forEach(s => occupancy[s.id] = D.stu.filter(x => x.status === 'approved' && x.slot === s.id).length);
   const inv = D.inv.find(i => i.token === token) || {};
-  const base = { slots: SLOTS, seats: seats_(D), occupancy, fixedSlot: slotById_(inv.slot) ? inv.slot : '' };
+  const base = { slots: SLOTS, seats: seats_(D), occupancy, fixedSlot: activeSlot_(inv.slot) ? inv.slot : '', set: { foot: footTxt_(D) } };
   if (!st) return Object.assign(base, { state: 'new', label: inv.label || '' });
   if (st.status === 'pending') return Object.assign(base, { state: 'pending', me: { name: st.name, phone: st.phone, slot: st.slot, note: st.note } });
   if (st.status === 'rejected') return Object.assign(base, { state: 'rejected', me: { name: st.name, phone: st.phone, slot: st.slot, note: st.note } });
   if (st.status !== 'approved') return Object.assign(base, { state: 'removed' });
   const weeks = [0, 1, 2, 3].map(w => {
     const wk = weekStart_(w);
-    return { wk, lessons: SLOTS.map(s => {
+    return { wk, lessons: weekSlots_(wk).map(s => {
       const key = wk + '_' + s.id, L = lesson_(key), S = seat_(D, key), m = D.mk.find(x => x.token === token && x.lessonKey === key);
-      return { key, slot: s.id, date: L.date, free: S.free, cancelled: S.cancelled,
+      return { key, slot: s.id, t: when_(s), date: L.date, free: S.free, total: S.total, cancelled: S.cancelled,
         mine: s.id === st.slot && st.since <= L.date,
         absent: D.abs.some(a => a.token === token && a.lessonKey === key),
         mk: m ? m.status : '', teacher: teacherNames_(D, key), started: started_(key), ended: ended_(key), absLate: absLate_(key), absBy: absDeadline_(key).txt };
@@ -332,9 +371,9 @@ function register(token, f) {
     const D = load_(true);
     const inv = D.inv.find(i => i.token === token);
     if (!inv) throw new Error('קישור לא תקין');
-    if (slotById_(inv.slot)) f.slot = inv.slot;
+    if (activeSlot_(inv.slot)) f.slot = inv.slot;
     const name = String(f.name || '').trim().slice(0, 40), phone = String(f.phone || '').trim().slice(0, 20);
-    const slot = slotById_(f.slot) ? f.slot : '', note = String(f.note || '').trim().slice(0, 140);
+    const slot = activeSlot_(f.slot) ? f.slot : '', note = String(f.note || '').trim().slice(0, 140);
     if (!name || !slot) throw new Error('צריך שם ושיעור');
     const st = D.stu.find(s => s.token === token);
     if (st && (st.status === 'approved' || st.status === 'removed')) throw new Error('כבר רשום/ה');
@@ -365,7 +404,7 @@ function requestMakeup(token, key) {
   return withLock_(() => {
     const D = load_(true), st = D.stu.find(s => s.token === token && s.status === 'approved');
     if (!st) throw new Error('אין הרשאה');
-    const L = lesson_(key); if (!L.s) throw new Error('שיעור לא קיים');
+    const L = lesson_(key); if (!L.s || !weekSlots_(L.wk).some(s => s.id === L.s.id)) throw new Error('שיעור לא קיים');
     if (started_(key)) throw new Error('השיעור כבר התחיל');
     if (L.s.id === st.slot && st.since <= L.date) throw new Error('זה השיעור הקבוע שלך');
     if (D.mk.some(m => m.token === token && m.lessonKey === key)) throw new Error('כבר ביקשת את השיעור הזה');
@@ -373,7 +412,7 @@ function requestMakeup(token, key) {
     if (credits_(D, token) - pendingMkCount_(D, token) <= 0) throw new Error('אין יתרת השלמות');
     addRow_(D, 'mk', { token, lessonKey: key, status: 'pending', createdAt: Date.now(), decidedAt: '' });
     saveCache_(D);
-    notify_(D, 'בקשת השלמה: ' + st.name, st.name + ' מבקש/ת השלמה ב' + slotName_(L.s.id) + ' ' + fmtD_(L.date));
+    notify_(D, 'בקשת השלמה: ' + st.name, st.name + ' מבקש/ת השלמה ב' + L.s.day + ' ' + L.s.part + ' ' + fmtD_(L.date));
     return studentState_(D, token);
   });
 }
@@ -400,10 +439,10 @@ function adminState_(D, adminKey, weekOff, month) {
     const L = lesson_(m.lessonKey); return { token: m.token, key: m.lessonKey, name: nm(m.token), slot: L.s ? L.s.id : '', date: L.date, free: seat_(D, m.lessonKey).free, credits: credits_(D, m.token) };
   });
   const wk = weekStart_(weekOff || 0);
-  const week = SLOTS.map(s => {
+  const week = weekSlots_(wk).map(s => {
     const key = wk + '_' + s.id, S = seat_(D, key);
     const sub = D.sub.find(x => x.lessonKey === key);
-    return { key, slot: s.id, date: lesson_(key).date, free: S.free, cancelled: S.cancelled, ended: ended_(key),
+    return { key, slot: s.id, t: when_(s), date: lesson_(key).date, free: S.free, total: S.total, cancelled: S.cancelled, ended: ended_(key),
       teacher: teacherNames_(D, key), regular: tchNames_(regularTeachers_(D, s.id)), sub: sub ? sub.teacherId : '',
       regs: S.regs.map(r => ({ token: r.token, name: r.name, absent: S.absent.some(a => a.token === r.token) })),
       mk: S.mkOk.map(m => ({ token: m.token, name: nm(m.token) })) };
@@ -417,7 +456,7 @@ function adminState_(D, adminKey, weekOff, month) {
     signups: D.wss.filter(x => x.wsId === w.id && x.status !== 'no').map(x => ({ sid: x.sid, name: x.name, phone: x.phone, status: x.status, student: !!x.token, payUrl: x.payUrl || '', company: x.company ? x.company + ' · ח.פ ' + x.taxId + ' · ' + x.email : '', paid: x.paid === '1' })) }));
   const pendingWs = D.wss.filter(x => x.status === 'pending').map(x => { const w = D.ws.find(y => y.id === x.wsId); return w && !wsEnded_(w) ? { sid: x.sid, name: x.name, phone: x.phone, title: w.title, date: w.date, free: wsFree_(D, w) } : null; }).filter(Boolean);
   const stock = D.stock.map(stockPub_).sort((a, b) => (a.cat || '\uffff').localeCompare(b.cat || '\uffff', 'he') || a.name.localeCompare(b.name, 'he'));
-  return { state: 'ok', slots: SLOTS, seats: seats_(D), wk, pendingJoin, pendingMk, pendingWs, week, students, invites, workshops, stock, recipes: D.rec.map(recPub_).sort((a, b) => a.name.localeCompare(b.name, 'he')),
+  return { state: 'ok', slots: SLOTS, allSlots: ALL_SLOTS.map(s => ({ id: s.id, dow: s.dow, from: s.from, to: s.to, seats: s.seats, on: s.on, start: s.start || '' })), set: setPub_(D), nextWk: weekStart_(1), seats: seats_(D), wk, pendingJoin, pendingMk, pendingWs, week, students, invites, workshops, stock, recipes: D.rec.map(recPub_).sort((a, b) => a.name.localeCompare(b.name, 'he')),
     trash: rows_('Trash').sort((a, b) => b.at - a.at).slice(0, 20).map(r => ({ id: r.id, at: +r.at, label: r.label })),
     teachers: D.tch.map(t => Object.assign(tchPub_(t), { link: base ? base + '?m=' + t.id : '' })).sort((a, b) => a.name.localeCompare(b.name, 'he')), pay: payState_(D, month), hasUrl: !!url };
 }
@@ -479,10 +518,10 @@ function adminAction(adminKey, act, p) {
       const r = D.can.find(x => x.lessonKey === p.key);
       if (r) delRow_(D, 'can', r); else addRow_(D, 'can', { lessonKey: p.key, createdAt: Date.now() });
     }
-    else if (act === 'slot' && st && slotById_(p.slot)) setRow_(D, 'stu', st, { slot: p.slot, since: weekStart_(0) });
+    else if (act === 'slot' && st && activeSlot_(p.slot)) setRow_(D, 'stu', st, { slot: p.slot, since: weekStart_(0) });
     else if (act === 'bonus' && st) setRow_(D, 'stu', st, { bonus: (+st.bonus || 0) + (+p.delta || 0) });
     else if (act === 'remove' && st) { if (D._tr) D._tr.push({ l: 'stu', o: { token: st.token, name: st.name }, s: st.status }); setRow_(D, 'stu', st, { status: 'removed' }); }
-    else if (act === 'invite') addRow_(D, 'inv', { token: randomToken_(16), label: String(p.label || '').slice(0, 40), createdAt: Date.now(), slot: slotById_(p.slot) ? p.slot : '' });
+    else if (act === 'invite') addRow_(D, 'inv', { token: randomToken_(16), label: String(p.label || '').slice(0, 40), createdAt: Date.now(), slot: activeSlot_(p.slot) ? p.slot : '' });
     else if (act === 'invRelease' && p.token) {
       // שחרור קישור: מוחקים את התלמיד/ה שתפס/ה אותו, כדי שהקישור יהיה פתוח לשימוש מחדש
       const t = clean_(p.token);
@@ -521,6 +560,7 @@ function adminAction(adminKey, act, p) {
       const w = D.ws.find(x => x.id === clean_(p.id)), name = String(p.name || '').trim().slice(0, 40);
       if (w && name) addRow_(D, 'wss', { wsId: w.id, sid: randomToken_(12), token: '', name, phone: String(p.phone || '').trim().slice(0, 20), status: 'ok', createdAt: Date.now() });
     }
+    else if (act === 'setSave') setSave_(D, p);
     else if (act.indexOf('stock') === 0) stockAction_(D, act, p);
     else if (act.indexOf('tch') === 0) teacherAction_(D, act, p);
     else if (act.indexOf('pay') === 0) payAction_(D, act, p);
@@ -529,6 +569,58 @@ function adminAction(adminKey, act, p) {
     return adminState_(D, adminKey, p.week || 0, p.month);
   });
 }
+
+/* ===================== settings (ניהול ← הגדרות) =====================
+ * טל עורך לבד: ימים, שעות ומקומות, מחיר לשיעור, שעות ביטול, טקסטים ומייל. הכל נשמר בגיליון Settings.
+ * המזהה של שיעור (id) לא משתנה לעולם, כי הוא חלק מהמפתח של היעדרויות, השלמות וביטולים.
+ */
+const TEXTS = {
+  foot: ['TXT_FOOT', 'לא יכול/ה להגיע? מסמנים "לא אגיע" ומקבלים שיעור השלמה. שיעורי בוקר אפשר לבטל עד {בוקר} ביום הקודם, ושיעורי ערב עד {ערב} באותו יום. את ההשלמה מבקשים בשיעור שיש בו מקום פנוי, והיא נכנסת לתוקף אחרי אישור.'],
+  hello: ['TXT_HELLO', 'היי {שם}, זה הקישור האישי שלך להרשמה לשיעורים בסטודיו DNG: {קישור}'],
+  payMsg: ['TXT_PAY', 'היי לכולם! התשלום על {קבוצה} בחודש {חודש}: {שיעורים} שיעורים ({תאריכים}), {סכום} ₪ לכל אחד/ת.\nלתשלום: {קישור}\nתודה!'],
+};
+function text_(D, k) { return D.set[TEXTS[k][0]] || TEXTS[k][1]; }
+function footTxt_(D) { return text_(D, 'foot').split('{בוקר}').join(RULES.am).split('{ערב}').join(RULES.pm); }
+function setPub_(D) {
+  return { price: lessonPrice_(D), amH: RULES.am, pmH: RULES.pm, mail: D.set.NOTIFY_EMAIL || '', foot: text_(D, 'foot'), hello: text_(D, 'hello'), payMsg: text_(D, 'payMsg') };
+}
+function setSave_(D, p) {
+  const v = p.set || {}, W = {}, next = weekStart_(1), list = Array.isArray(p.slots) ? p.slots.slice(0, 20) : [];
+  // קודם בודקים הכל, ורק אז כותבים
+  const price = num_(v.price); if (!(price > 0)) throw new Error('צריך מחיר לשיעור');
+  const am = hm_(v.amH), pm = hm_(v.pmH); if (!am || !pm) throw new Error('צריך שעות ביטול');
+  const mail = String(v.mail || '').trim(); if (mail && !mail.split(',').every(x => /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(x.trim()))) throw new Error('כתובת המייל לא תקינה');
+  if (text1_(v.hello) && v.hello.indexOf('{קישור}') < 0) throw new Error('בהודעה עם הקישור האישי חסר {קישור}');
+  if (text1_(v.payMsg) && v.payMsg.indexOf('{קישור}') < 0) throw new Error('בהודעת התשלום חסר {קישור}');
+  const out = list.map(x => {
+    const old = slotById_(x.id), dow = Math.floor(+x.dow), from = hm_(x.from), to = hm_(x.to), seats = Math.floor(+x.seats), on = x.on !== false;
+    if (!(dow >= 0 && dow <= 6) || !from || !to || to <= from) throw new Error('בשיעור אחד היום או השעות לא תקינים');
+    if (!(seats >= 1 && seats <= 30)) throw new Error('מספר המקומות צריך להיות בין 1 ל־30');
+    const name = DAYS_HE[dow] + ' ' + partOf_(from);
+    if (!old) return { id: newSlotId_(), dow, from, to, seats, on, start: next };
+    const n = D.stu.filter(s => s.slot === old.id && s.status === 'approved').length;
+    if (on && seats < n && seats < old.seats) throw new Error('ב' + name + ' יש ' + n + ' תלמידים קבועים, אי אפשר פחות מקומות');
+    if (old.on && !on) {
+      if (D.stu.some(s => s.slot === old.id && (s.status === 'approved' || s.status === 'pending'))) throw new Error('ב' + name + ' יש תלמידים. קודם מעבירים אותם לשיעור אחר');
+      if (D.mk.some(m => m.lessonKey.slice(11) === old.id && (m.status === 'ok' || m.status === 'pending') && !ended_(m.lessonKey))) throw new Error('ב' + name + ' יש השלמות שעוד לא היו');
+    }
+    const hist = old.hist.slice(), changed = old.dow !== dow || old.from !== from || old.to !== to;
+    // שינוי ראשון לשבוע הבא: שומרים איך זה היה עד אז. שיעור שעוד לא התחיל אין לו עבר
+    if (changed && !(old.start && old.start >= next) && !hist.some(h => h.until === next)) hist.push({ until: next, dow: old.dow, from: old.from, to: old.to });
+    const o = { id: old.id, dow, from, to, seats, on, hist: hist.filter(h => !(h.until === next && h.dow === dow && h.from === from && h.to === to)) };
+    if (old.start) o.start = old.start;
+    return o;
+  });
+  ALL_SLOTS.forEach(s => { if (!out.some(o => o.id === s.id)) throw new Error('ההגדרות השתנו בינתיים. צריך לרענן את הדף'); });
+  if (!out.some(o => o.on)) throw new Error('צריך לפחות שיעור אחד פעיל');
+  const seen = {}; out.filter(o => o.on).forEach(o => { const k = o.dow + o.from; if (seen[k]) throw new Error('יש שני שיעורים באותו יום ובאותה שעה'); seen[k] = 1; });
+  W.SLOTS = JSON.stringify(out); W.LESSON_PRICE = String(price); W.CANCEL_AM = am; W.CANCEL_PM = pm; W.NOTIFY_EMAIL = mail;
+  Object.keys(TEXTS).forEach(k => { const t = text1_(v[k]); W[TEXTS[k][0]] = t === TEXTS[k][1] ? '' : t; });
+  Object.keys(W).forEach(k => { if (String(D.set[k] || '') !== W[k]) { setSetting_(k, W[k]); D.set[k] = W[k]; } });
+  D._dirty = true; useSettings_(D.set);
+}
+function text1_(x) { return String(x || '').replace(/\r/g, '').trim().slice(0, 600); }
+function newSlotId_() { return 's' + randomToken_(8).toLowerCase(); }
 
 /* ===================== workshops (סדנאות חד-פעמיות) =====================
  * סדנה = אירוע חד-פעמי עם תאריך, שעות, מספר מקומות, מחיר ותיאור. לא קשורה לשיעורים
@@ -556,7 +648,7 @@ function wsFields_(p) {
   return { title, date, from, to, seats, price: String(p.price || '').trim().slice(0, 30), desc: String(p.desc || '').trim().slice(0, 400), approve: p.approve ? '1' : '', who: p.studentsOnly ? 'students' : '' };
 }
 function wsDateTxt_(w) { return fmtD_(w.date) + ' ' + w.from + '–' + w.to; }
-function wsDayName_(iso) { return ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'][new Date(iso + 'T12:00:00Z').getUTCDay()]; }
+function wsDayName_(iso) { return DAYS_HE[new Date(iso + 'T12:00:00Z').getUTCDay()]; }
 
 /** דף ציבורי של סדנה (?w=ID) */
 function wsPublicState(id) { return wsPublicState_(load_(), clean_(id)); }
@@ -740,12 +832,12 @@ function teacherAction_(D, act, p) {
     if (!name) throw new Error('צריך שם למורה');
     if (D.tch.some(x => x !== t && x.name === name)) throw new Error('כבר יש מורה בשם הזה');
     if (t) setRow_(D, 'tch', t, { name, phone });
-    else addRow_(D, 'tch', { id: randomToken_(10), name, phone, slots: (Array.isArray(p.slots) ? p.slots : []).filter(id => slotById_(id)).join(','), createdAt: Date.now() });
+    else addRow_(D, 'tch', { id: randomToken_(10), name, phone, slots: (Array.isArray(p.slots) ? p.slots : []).filter(id => activeSlot_(id)).join(','), createdAt: Date.now() });
   }
-  else if (act === 'tchSlot' && t && slotById_(p.slot)) {
+  else if (act === 'tchSlot' && t && activeSlot_(p.slot)) {
     const cur = tchSlots_(t).filter(id => id !== p.slot);
     if (p.on) cur.push(p.slot);
-    setRow_(D, 'tch', t, { slots: SLOTS.map(s => s.id).filter(id => cur.indexOf(id) >= 0).join(',') });
+    setRow_(D, 'tch', t, { slots: ALL_SLOTS.map(s => s.id).filter(id => cur.indexOf(id) >= 0).join(',') });
   }
   else if (act === 'tchDelete' && t) {
     D.sub.filter(x => x.teacherId === t.id).sort((a, b) => b._row - a._row).forEach(x => delRow_(D, 'sub', x));
@@ -779,11 +871,10 @@ function validMonth_(m) { return /^\d{4}-(0[1-9]|1[0-2])$/.test(String(m || ''))
 /** כל התאריכים של שיעור קבוע בחודש, עם מפתח השיעור וסימון אם בוטל. */
 function monthLessons_(D, m, slotId) {
   const s = slotById_(slotId), out = []; if (!s) return out;
-  for (let d = m + '-01'; d.slice(0, 7) === m; d = addDays_(d, 1)) {
-    const dow = new Date(d + 'T12:00:00Z').getUTCDay();
-    if (dow !== s.dow) continue;
-    const key = addDays_(d, -dow) + '_' + s.id;
-    out.push({ date: d, key, cancelled: cancelled_(D, key) });
+  for (let wk = weekOf_(m + '-01'); wk.slice(0, 7) <= m; wk = addDays_(wk, 7)) {
+    const key = wk + '_' + s.id, date = lesson_(key).date;
+    if (date.slice(0, 7) !== m || (s.start && wk < s.start)) continue;
+    out.push({ date, key, cancelled: cancelled_(D, key) });
   }
   return out;
 }
@@ -919,7 +1010,7 @@ function payAction_(D, act, p) {
     const norm = x => String(x || '').trim().replace(/\s+/g, ' ');
     const slotOf = t => { // "אוקטובר שלישי ערב", "השתלמות מקצועית ראשון ערב"... שני ערב עבר לרביעי ערב
       for (const sl of SLOTS) if (t.indexOf(sl.day + ' ' + sl.part) >= 0) return sl.id;
-      return t.indexOf('שני ערב') >= 0 ? 'wed-pm' : '';
+      return t.indexOf('שני ערב') >= 0 && activeSlot_('wed-pm') ? 'wed-pm' : '';
     };
     const people = {}, order = [];
     docs.filter(x => +x.type === 320 || +x.type === 400).forEach(x => {
@@ -934,7 +1025,7 @@ function payAction_(D, act, p) {
       const a = people[k];
       const ex = D.stu.find(s0 => s0.status !== 'removed' && ((digits(a.phone) && digits(s0.phone) === digits(a.phone)) || norm(s0.name) === a.name));
       if (ex) skip.push({ name: a.name, why: 'כבר באפליקציה (' + slotName_(ex.slot) + ')' });
-      else if (!a.slot && slotById_((p.pick || {})[a.name])) add.push({ name: a.name, phone: a.phone, slot: p.pick[a.name] }); // טל בחר קבוצה ביד
+      else if (!a.slot && activeSlot_((p.pick || {})[a.name])) add.push({ name: a.name, phone: a.phone, slot: p.pick[a.name] }); // טל בחר קבוצה ביד
       else if (!a.slot) skip.push({ name: a.name, why: 'לא ברור לאיזו קבוצה: ' + a.desc.slice(0, 50), unclear: true });
       else add.push({ name: a.name, phone: a.phone, slot: a.slot });
     });

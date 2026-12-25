@@ -32,7 +32,11 @@ with free seats. Tal approves joins and makeups from an admin page and gets emai
 - Lessons: Sun 10:00–13:00, Sun 19:00–22:00, Tue 19:00–22:00, Wed 10:00–13:00, Wed 19:00–22:00.
   Slot ids: sun-am, sun-pm, tue-pm, wed-am, wed-pm. Lesson key = `YYYY-MM-DD_slotId` (week starts Sunday).
   Timezone Asia/Jerusalem.
-- 8 seats per lesson (Settings.SEATS).
+- These days/hours are only the defaults (DEF_SLOTS). Tal edits lessons, seats per lesson, price, cancellation hours, texts and mail in
+  ניהול ← הגדרות (`setSave_`): Settings keys SLOTS (JSON), LESSON_PRICE, CANCEL_AM, CANCEL_PM, TXT_FOOT, TXT_HELLO, TXT_PAY, NOTIFY_EMAIL.
+  A slot id never changes or gets deleted (it is part of every lessonKey). A day/hour change starts next week; the old version is kept
+  in the slot's `hist` so past lessons, credits and payments stay right. `load_` must run before SLOTS is used.
+- 8 seats per lesson by default (Settings.SEATS).
 - Students cannot self-enrol: only someone with a personal invite link can request; Tal approves.
   An invite can be locked to a fixed slot (Invites.slot) — then the student can't pick another.
 - Absence ("לא אגיע") gives a makeup credit. Deadline: morning lessons until 19:00 the day before;
