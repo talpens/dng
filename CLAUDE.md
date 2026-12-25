@@ -101,6 +101,8 @@ with free seats. Tal approves joins and makeups from an admin page and gets emai
   and breaks every student link).
 - Settings in the Sheet are read at runtime — changing them needs no redeploy.
 - After deploying, open the admin link and check it loads.
+- Opening the app (`doGet`) may show saved data (Script Properties `snap_*`) and refreshes in the background;
+  actions that write never use data older than 5 minutes. After changing ADMIN_KEY by hand, run `clearCache`.
 
 ## Changing the app shell
 - Edit files in `site/`, commit, push to `main` → GitHub Pages publishes within a minute or two.

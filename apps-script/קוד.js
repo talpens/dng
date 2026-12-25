@@ -108,9 +108,9 @@ function doGet(e) {
   catch (err) { t = HtmlService.createTemplateFromFile('Index.html'); }
   const token = clean_(e.parameter.t), admin = clean_(e.parameter.admin), ws = clean_(e.parameter.w), tch = clean_(e.parameter.m);
   // המצב הראשון נשלח יחד עם הדף, כדי שלא יהיה עוד סיבוב לשרת אחרי שהדף נטען.
-  let state = null, week = 0;
+  let state = null, week = 0; STALE_OK_ = true;
   try { week = admin || token ? bootWeek_() : 0; state = admin ? adminState(admin, week) : token ? studentState(token) : tch ? teacherState(tch) : ws ? wsPublicState(ws) : null; } catch (err) { console.log('boot state failed: ' + err); }
-  t.boot = JSON.stringify({ token, admin, ws, tch, week, state }).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  t.boot = JSON.stringify({ token, admin, ws, tch, week, state, old: STALE_HIT_ }).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
   return t.evaluate()
     .setTitle('שיעורים – סטודיו DNG')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
@@ -170,17 +170,22 @@ function setSetting_(k, v) {
  *    ושומרת את הנתונים המעודכנים במטמון, כך שהתשובה לא קוראת שוב את הגיליון.
  *  - שינוי ידני בגיליון מופיע באפליקציה תוך CACHE_TTL שניות לכל היותר
  *    (או מיד, עם תפריט "סטודיו DNG ← רענון נתונים" / הפונקציה clearCache).
+ *  - פתיחת הדף מקבלת גם נתונים ישנים יותר (עד CACHE_KEEP), כדי שהמסך יעלה מיד, והדף מבקש אחר כך נתונים טריים (BOOT.old).
+ *    אחרי החלפת ADMIN_KEY ביד בגיליון צריך להריץ clearCache, אחרת המפתח הישן עוד פותח את הדף עד הרענון הבא.
  */
-const CACHE_TTL = 300, CACHE_CHUNK = 90000, LIST_SHEET = { stu: 'Students', inv: 'Invites', abs: 'Absences', mk: 'Makeups', can: 'Cancelled', ws: 'Workshops', wss: 'WsSignups', stock: 'Inventory', rec: 'Recipes', tch: 'Teachers', sub: 'Subs', pay: 'Payments', grp: 'GroupLinks' };
+let STALE_OK_ = false, STALE_HIT_ = false, MEMO_ = null;
+const CACHE_KEEP = 21600, CACHE_TTL = 300, CACHE_CHUNK = 90000, LIST_SHEET = { stu: 'Students', inv: 'Invites', abs: 'Absences', mk: 'Makeups', can: 'Cancelled', ws: 'Workshops', wss: 'WsSignups', stock: 'Inventory', rec: 'Recipes', tch: 'Teachers', sub: 'Subs', pay: 'Payments', grp: 'GroupLinks' };
 function cacheVer_(c) { return c.get('dver') || '0'; }
 function cacheGet_() {
   try {
     const c = CacheService.getScriptCache(), ver = cacheVer_(c), n = +c.get('dn_' + ver);
-    if (!n) return null;
+    if (!n) return snapGet_();
     const keys = []; for (let i = 0; i < n; i++) keys.push('dc_' + ver + '_' + i);
     const got = c.getAll(keys); let json = '';
-    for (let i = 0; i < n; i++) { if (got[keys[i]] == null) return null; json += got[keys[i]]; }
-    return JSON.parse(json);
+    for (let i = 0; i < n; i++) { if (got[keys[i]] == null) return snapGet_(); json += got[keys[i]]; }
+    const D = JSON.parse(json), old = !(Date.now() - D._at <= CACHE_TTL * 1000);
+    if (!D._at || !D.trash || (old && !STALE_OK_)) return null;
+    STALE_HIT_ = old; return D;
   } catch (e) { console.log('cache read failed: ' + e); return null; }
 }
 function cachePut_(D, ver) {
@@ -191,15 +196,34 @@ function cachePut_(D, ver) {
     const json = JSON.stringify(D), o = {}; let n = 0;
     for (let i = 0; i < json.length; i += CACHE_CHUNK) o['dc_' + ver + '_' + (n++)] = json.slice(i, i + CACHE_CHUNK);
     o['dn_' + ver] = String(n);
-    c.putAll(o, CACHE_TTL);
+    c.putAll(o, CACHE_KEEP);
+    snapPut_(json);
   } catch (e) { console.log('cache write failed: ' + e); }
+}
+/** עותק אחרון ב-Script Properties: כשהמטמון התרוקן (לילה), הדף עדיין נפתח מיד ולא מחכה לקריאת כל הגיליונות. רק לפתיחת הדף. */
+const SNAP_CHUNK = 4000;
+function snapPut_(json) {
+  try {
+    const p = PropertiesService.getScriptProperties(), o = {}, id = Date.now().toString(36); let n = 0;
+    for (let i = 0; i < json.length; i += SNAP_CHUNK) o['snap_' + (n++)] = id + '|' + json.slice(i, i + SNAP_CHUNK);
+    if (n > 100) { p.deleteProperty('snap_n'); return; } // גדול מדי ל-Properties
+    o.snap_n = id + '|' + n; p.setProperties(o);
+  } catch (e) { console.log('snapshot failed: ' + e); }
+}
+function snapGet_() {
+  if (!STALE_OK_) return null;
+  const all = PropertiesService.getScriptProperties().getProperties(), h = String(all.snap_n || '').split('|'), n = +h[1]; if (!n) return null;
+  let json = '';
+  for (let i = 0; i < n; i++) { const v = all['snap_' + i] || ''; if (v.indexOf(h[0] + '|') !== 0) return null; json += v.slice(h[0].length + 1); } // חלקים משתי שמירות שונות לא מתערבבים
+  const D = JSON.parse(json); if (!D._at || !D.trash) return null;
+  STALE_HIT_ = true; return D;
 }
 function bumpCache_() {
   try { const c = CacheService.getScriptCache(); c.put('dver', String(Date.now()) + Math.floor(Math.random() * 1000), 21600); }
   catch (e) { console.log('cache bump failed: ' + e); }
 }
 /** להריץ מהעורך (או מהתפריט) אחרי עריכה ידנית בגיליון, כדי שהאפליקציה תראה אותה מיד. */
-function clearCache() { bumpCache_(); return 'ok'; }
+function clearCache() { bumpCache_(); PropertiesService.getScriptProperties().deleteProperty('snap_n'); return 'ok'; }
 
 /** הוספת שורה גם לגיליון וגם לנתונים שבזיכרון. */
 function addRow_(D, list, obj) {
@@ -288,7 +312,7 @@ function fmtD_(iso) { const p = iso.split('-'); return (+p[2]) + '.' + (+p[1]); 
 
 /* ===================== domain ===================== */
 /** fresh=true: לקרוא מהגיליון (לפני כתיבה). אחרת: מהמטמון אם יש. */
-function load_(fresh, lists) { const D = load0_(fresh, lists); useSettings_(D.set); return D; }
+function load_(fresh, lists) { if (!fresh && MEMO_) return MEMO_; const D = load0_(fresh, lists); useSettings_(D.set); MEMO_ = fresh ? null : D; return D; }
 function load0_(fresh, lists) {
   let ver = null;
   if (fresh && lists) { // פעולה שכותבת: מהמטמון, ורק הגיליונות שהפעולה נוגעת בהם נקראים מחדש (במקום כל 13)
@@ -303,7 +327,7 @@ function load0_(fresh, lists) {
     try { ver = cacheVer_(CacheService.getScriptCache()); } catch (e) {}
   }
   const D = {
-    stu: rows_('Students'), inv: rows_('Invites'), abs: rows_('Absences'), mk: rows_('Makeups'),
+    _at: Date.now(), trash: trashList_(), stu: rows_('Students'), inv: rows_('Invites'), abs: rows_('Absences'), mk: rows_('Makeups'),
     can: rows_('Cancelled'), ws: rows_('Workshops'), wss: rows_('WsSignups'), stock: rows_('Inventory'), rec: rows_('Recipes'), tch: rows_('Teachers'), sub: rows_('Subs'), pay: rows_('Payments'), grp: rows_('GroupLinks'), set: settings_(),
   };
   if (fresh) bumpCache_();
@@ -433,7 +457,7 @@ function adminState_(D, adminKey, weekOff, month) {
   if (!isAdmin_(D, adminKey)) return { state: 'denied' };
   const byTok = {}; D.stu.forEach(s => byTok[s.token] = s);
   const nm = t => (byTok[t] && byTok[t].name) || 'ללא שם';
-  const url = ScriptApp.getService().getUrl() || '';
+  const url = D.set.APP_URL || ScriptApp.getService().getUrl() || '';
   const pendingJoin = D.stu.filter(s => s.status === 'pending').map(s => ({ token: s.token, name: s.name, phone: s.phone, slot: s.slot, note: s.note, taken: D.stu.filter(x => x.status === 'approved' && x.slot === s.slot).length }));
   const pendingMk = D.mk.filter(m => m.status === 'pending' && !ended_(m.lessonKey)).map(m => {
     const L = lesson_(m.lessonKey); return { token: m.token, key: m.lessonKey, name: nm(m.token), slot: L.s ? L.s.id : '', date: L.date, free: seat_(D, m.lessonKey).free, credits: credits_(D, m.token) };
@@ -457,7 +481,7 @@ function adminState_(D, adminKey, weekOff, month) {
   const pendingWs = D.wss.filter(x => x.status === 'pending').map(x => { const w = D.ws.find(y => y.id === x.wsId); return w && !wsEnded_(w) ? { sid: x.sid, name: x.name, phone: x.phone, title: w.title, date: w.date, free: wsFree_(D, w) } : null; }).filter(Boolean);
   const stock = D.stock.map(stockPub_).sort((a, b) => (a.cat || '\uffff').localeCompare(b.cat || '\uffff', 'he') || a.name.localeCompare(b.name, 'he'));
   return { state: 'ok', slots: SLOTS, allSlots: ALL_SLOTS.map(s => ({ id: s.id, dow: s.dow, from: s.from, to: s.to, seats: s.seats, on: s.on, start: s.start || '' })), set: setPub_(D), nextWk: weekStart_(1), seats: seats_(D), wk, pendingJoin, pendingMk, pendingWs, week, students, invites, workshops, stock, recipes: D.rec.map(recPub_).sort((a, b) => a.name.localeCompare(b.name, 'he')),
-    trash: rows_('Trash').sort((a, b) => b.at - a.at).slice(0, 20).map(r => ({ id: r.id, at: +r.at, label: r.label })),
+    trash: D.trash,
     teachers: D.tch.map(t => Object.assign(tchPub_(t), { link: base ? base + '?m=' + t.id : '' })).sort((a, b) => a.name.localeCompare(b.name, 'he')), pay: payState_(D, month), hasUrl: !!url };
 }
 /** הגיליונות שכל פעולת ניהול נוגעת בהם. פעולה לא מוכרת קוראת הכל מחדש. */
@@ -480,6 +504,8 @@ function actLists_(act) {
  */
 const TRASH_ACTS = ['remove', 'revoke', 'wsDelete', 'stockDelete', 'stockRecipeDelete', 'tchDelete', 'payDelete'];
 const TRASH_DAYS = 30, TRASH_KEY = { stu: 'token', inv: 'token', ws: 'id', wss: 'sid', stock: 'id', rec: 'id', tch: 'id', pay: 'id' };
+/** בלי תוכן השורות שנמחקו: רק מה שהמסך מציג. נשמר במטמון עם שאר הנתונים. */
+function trashList_() { return rows_('Trash').sort((a, b) => b.at - a.at).slice(0, 20).map(r => ({ id: r.id, at: +r.at, label: r.label })); }
 function trashLog_(items) {
   if (!items.length) return;
   const last = items[items.length - 1].o, label = last.name || last.title || last.label || 'פריט';
@@ -494,7 +520,7 @@ function trashUndo_(D, id) {
     if (it.s !== undefined) { if (cur) setRow_(D, it.l, cur, { status: it.s }); }
     else if (!cur) addRow_(D, it.l, it.o);
   });
-  sh_('Trash').deleteRow(r._row);
+  sh_('Trash').deleteRow(r._row); D.trash = trashList_();
 }
 function adminAction(adminKey, act, p) {
   p = p || {};
@@ -564,7 +590,7 @@ function adminAction(adminKey, act, p) {
     else if (act.indexOf('stock') === 0) stockAction_(D, act, p);
     else if (act.indexOf('tch') === 0) teacherAction_(D, act, p);
     else if (act.indexOf('pay') === 0) payAction_(D, act, p);
-    if (D._tr) { trashLog_(D._tr); delete D._tr; }
+    if (D._tr) { if (D._tr.length) { trashLog_(D._tr); D.trash = trashList_(); D._dirty = true; } delete D._tr; }
     saveCache_(D);
     return adminState_(D, adminKey, p.week || 0, p.month);
   });

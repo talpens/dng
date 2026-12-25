@@ -70,11 +70,20 @@ select{-webkit-appearance:none;appearance:none;background:#fff url("data:image/s
 .li>div[style*='min-width:140px']{flex:1 0 100%!important}
 .li>div b{font-weight:600;font-size:19px}
 .new-ws{border-bottom:1px solid var(--hair)}.new-ws>summary{min-height:64px;font:400 25px var(--display)}.new-ws>.card{border:0;padding-top:0}.new-ws>.card h2{display:none}
+/* order: no button is left alone on a line, and quiet actions are words */
+.acts>:first-child:nth-last-child(odd){grid-column:1/-1}
+.lnk{border:0;background:none;padding:0;min-height:44px;color:var(--mid);font-size:16px;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px;flex:none}
+.btn.del{color:var(--accent);box-shadow:inset 0 0 0 1.5px var(--accent)}
+.li.stu{display:block;padding:12px 0 16px}.li.stu .row+.row{margin-top:6px}.li.stu select{flex:0 1 150px;min-width:0}
+.cr{display:flex;align-items:center;gap:10px}.cr b{min-width:24px;text-align:center;font:400 21px var(--display)}
+.tline{margin-top:10px}.tline .sub{flex:1;max-width:none}.pair{display:flex;gap:8px}
+.addp{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-top:6px}.addp .mini{padding:6px 16px}
+.mon button{display:grid;place-items:center;padding:0}.mon svg{width:22px;height:22px}
 /* settings */
 .day-row{padding:16px 0;border-top:1px solid var(--hair)}.day-row:first-of-type{border-top:0}
 .day-row .g{display:grid;grid-template-columns:1.2fr 1fr 1fr .8fr;gap:8px}.day-row .field{margin:0}.day-row .field input,.day-row .field select{padding:8px;min-width:0}.day-row .field label{font-size:14px}
 .day-row.off summary,.day-row.off .g{opacity:.45}
-.day-row,.past-list{padding:4px 0}.day-row summary{justify-content:space-between;gap:12px;min-height:56px;list-style:none}.day-row summary b{font:400 21px var(--display)}.day-row summary span{color:var(--mid);font-size:16px}.day-row summary::-webkit-details-marker{display:none}.day-row summary::after{content:"";width:9px;height:9px;border:solid var(--ink);border-width:0 1.6px 1.6px 0;transform:rotate(45deg);flex:none;margin-inline-start:4px}.day-row summary b{margin-inline-end:auto}.day-row[open] summary::after{transform:rotate(-135deg)}
+.day-row,.past-list{padding:4px 0}.day-row summary{justify-content:space-between;gap:12px;min-height:56px;list-style:none}.day-row summary b{font:400 21px var(--display)}.day-row summary span{color:var(--mid);font-size:16px}summary::-webkit-details-marker{display:none}summary::after{content:"";width:9px;height:9px;border:solid var(--ink);border-width:0 1.6px 1.6px 0;transform:rotate(45deg);flex:none;margin-inline:auto 5px}.day-row summary b{margin-inline-end:auto}details[open]>summary::after{transform:rotate(-135deg)}
 .past-list>summary{color:var(--mid);min-height:56px}.past-list{border-bottom:1px solid var(--hair)}.day-row .chk{margin:4px 0 0}
 .save{position:sticky;bottom:76px;z-index:5;padding:12px 0;background:linear-gradient(#fff0,#fff 30%)}.save .btn{width:100%}
 .hint{margin:-8px 0 16px;color:var(--mid);font-size:15px}
@@ -118,7 +127,7 @@ function call(fn,args,ok,fail){
   r[fn].apply(r,args);
 }
 var trashSeen=null;
-function setState(st){S=st;if(st&&st.slots)st.slots.forEach(function(s){SL[s.id]=s;});
+function setState(st){S=st;if(st&&st.wk)st.w0=addDays(st.wk,-week*7);if(st&&st.slots)st.slots.forEach(function(s){SL[s.id]=s;});
   if(ADMIN&&st&&st.trash){var top=st.trash[0];if(trashSeen!==null&&top&&top.id!==trashSeen&&Date.now()-top.at<60000){undoId=top.id;setTimeout(function(){if(undoId)toast('');},80);}trashSeen=top?top.id:'';}
   render();}
 function render(){
@@ -235,7 +244,7 @@ function adminView0(){
       '<div class="muted">'+esc(x.title)+' · '+fmtD(x.date)+'</div>'+
       '<div class="acts"><button class="btn ok" data-ws="wsOk" data-sid="'+x.sid+'">אישור</button><button class="btn" data-ws="wsNo" data-sid="'+x.sid+'">דחייה</button></div></div>';}).join('')+'</div>':'');
   }else if(tab==='week'){
-    body='<div class="pills">'+[0,1,2,3].map(function(i){return '<button data-ww="'+i+'" class="'+(i===week?'on':'')+'">'+(i===0?'השבוע':i===1?'שבוע הבא':'+'+i)+'</button>';}).join('')+'</div>'+
+    body='<div class="pills">'+[0,1,2,3].map(function(i){return '<button data-ww="'+i+'" class="'+(i===week?'on':'')+'">'+(i===0?'השבוע':i===1?'שבוע הבא':fmtD(addDays(S.w0||addDays(S.wk,-week*7),i*7)))+'</button>';}).join('')+'</div>'+
       S.week.map(function(l){return {k:l.date+(l.t||SL[l.slot]).from,l:l};}).concat((S.workshops||[]).filter(function(w){return w.date>=S.wk&&w.date<addDays(S.wk,7);}).map(function(w){return {k:w.date+w.from,w:w};}))
       .sort(function(a,b){return a.k<b.k?-1:a.k>b.k?1:0;}).map(function(x){if(x.w)return adminWsWeekCard(x.w);var l=x.l;var s=l.t||SL[l.slot];var li=l.regs.map(function(r){return '<div class="li"><span class="'+(r.absent?'x':'')+'">'+esc(r.name)+'</span><span>'+(r.absent?'<span class="tag off">לא מגיע/ה</span> ':'')+
         '<button class="mini" data-a="absence" data-t="'+r.token+'" data-k="'+l.key+'" data-on="'+(r.absent?0:1)+'">'+(r.absent?'החזר':'סמן חיסור')+'</button></span></div>';}).join('')+
@@ -256,7 +265,7 @@ function adminView0(){
       '<div class="field"><label>תיאור (לא חובה)</label><textarea id="wsDesc" maxlength="400">'+esc(e.desc||'')+'</textarea></div>'+
       '<label class="chk"><input type="checkbox" id="wsApprove"'+(e.approve?' checked':'')+'> כל הרשמה מחכה לאישור שלי</label>'+
       '<label class="chk"><input type="checkbox" id="wsStudents"'+(e.studentsOnly?' checked':'')+'> רק לתלמידי הסטודיו (בלי הרשמה מבחוץ)</label>'+
-      '<div class="acts"><button class="btn pri" id="wsSave">'+(wsEdit?'שמירה':'פתיחת סדנה')+'</button>'+(wsEdit||wsCopy?'<button class="btn" id="wsCancelEdit">ביטול עריכה</button>':'<span></span>')+'</div></div>'+
+      '<div class="acts"><button class="btn pri" id="wsSave">'+(wsEdit?'שמירה':'פתיחת סדנה')+'</button>'+(wsEdit||wsCopy?'<button class="btn" id="wsCancelEdit">ביטול עריכה</button>':'')+'</div></div>'+
       (S.workshops.length?S.workshops.map(function(w){
         var wa=w.link?'https://wa.me/?text='+encodeURIComponent('סדנה בסטודיו DNG: '+w.title+', יום '+dayName(w.date)+' '+fmtD(w.date)+' '+w.from+'–'+w.to+(w.price?' · '+w.price:'')+'. להרשמה: '+w.link):'';
         var li=w.signups.map(function(x){return '<div class="li"><span>'+esc(x.name)+' <span class="muted">'+esc(x.phone)+'</span>'+(x.student?' <span class="tag">תלמיד/ה</span>':'')+(x.company?'<div class="muted">חברה: '+esc(x.company)+'</div>':'')+(x.payUrl?(x.paid?' <span class="tag ok">שילם/ה ✓</span>':' <span class="tag wait">ממתין לתשלום</span> <button class="mini" data-cp="'+esc(x.payUrl)+'">העתקת קישור</button>'):'')+'</span><span>'+
@@ -266,12 +275,11 @@ function adminView0(){
           '<div class="seats"><b>'+(w.seats-w.free)+'/'+w.seats+'</b><small>נרשמו</small></div></div>'+
           '<div style="margin-top:6px">'+(w.ended?'<span class="tag off">הסתיימה</span>':w.open?'<span class="tag ok">ההרשמה פתוחה</span>':'<span class="tag off">ההרשמה סגורה</span>')+(w.approve?' <span class="tag">באישור</span>':'')+(w.studentsOnly?' <span class="tag">רק תלמידים</span>':'')+(w.price?' <span class="price">'+esc(w.price)+'</span>':'')+'</div>'+
           '<div style="margin-top:8px">'+(li||'<div class="empty">עוד אין נרשמים</div>')+'</div>'+
-          '<div class="two" style="margin-top:6px"><input class="link" style="direction:rtl;font-family:inherit" id="wsN_'+w.id+'" placeholder="הוספה ידנית: שם"><input class="link" id="wsP_'+w.id+'" inputmode="tel" placeholder="טלפון"></div>'+
-          '<button class="mini" style="margin-top:6px" data-wsadd="'+w.id+'">+ הוספת נרשם/ת</button>'+
+          '<div class="addp"><input class="link" style="direction:rtl;font-family:inherit" id="wsN_'+w.id+'" placeholder="שם"><input class="link" id="wsP_'+w.id+'" inputmode="tel" placeholder="טלפון"><button class="mini" data-wsadd="'+w.id+'">הוספה</button></div>'+
           (w.link?'<input class="link" style="margin-top:8px" readonly value="'+esc(w.link)+'" onclick="this.select()">':'')+
-          '<div class="acts">'+(wa?'<a class="btn ok" style="text-align:center;text-decoration:none" target="_blank" href="'+esc(wa)+'">שליחה בוואטסאפ</a>':'<span></span>')+
+          '<div class="acts">'+(wa?'<a class="btn ok" style="text-align:center;text-decoration:none" target="_blank" href="'+esc(wa)+'">שליחה בוואטסאפ</a>':'')+
           (w.signups.some(function(x){return x.payUrl&&!x.paid;})?'<button class="btn" data-ws="wsPayCheck" data-id="'+w.id+'">בדיקת תשלומים</button>':'')+'<button class="btn" data-ws="wsToggle" data-id="'+w.id+'">'+(w.open?'סגירת הרשמה':'פתיחת הרשמה')+'</button>'+
-          '<button class="btn" data-wsed="'+w.id+'">עריכה</button><button class="btn" data-wscp="'+w.id+'">שכפול לתאריך אחר</button><button class="btn" data-wsdel="'+w.id+'">מחיקה</button></div></div>';}).join(''):'<div class="card"><div class="empty">עוד אין סדנאות</div></div>');
+          '<button class="btn" data-wsed="'+w.id+'">עריכה</button><button class="btn" data-wscp="'+w.id+'">שכפול</button><button class="btn del" data-wsdel="'+w.id+'">מחיקה</button></div></div>';}).join(''):'<div class="card"><div class="empty">עוד אין סדנאות</div></div>');
   }else if(tab==='stock'){
     body=stockView();
   }else if(tab==='tch'){
@@ -280,20 +288,20 @@ function adminView0(){
     body=payView();
   }else if(tab==='stu'){
     body='<div class="card"><h2>תלמידים ('+S.students.length+')</h2>'+(S.students.length?byGroup(S.students,function(s){return s.slot;},function(s){
-      return '<div class="li"><div style="flex:1;min-width:140px"><b>'+esc(s.name)+'</b><div class="muted">'+esc(s.phone)+' · יתרה '+s.credits+'</div></div>'+
-      '<select class="mini" data-slot="'+s.token+'">'+S.slots.map(function(x){return '<option value="'+x.id+'"'+(x.id===s.slot?' selected':'')+'>'+x.day+' '+x.part+'</option>';}).join('')+'</select>'+
-      '<button class="mini" data-a="bonus" data-t="'+s.token+'" data-d="1">עוד השלמה</button><button class="mini" data-a="bonus" data-t="'+s.token+'" data-d="-1">פחות</button><button class="mini" data-rm="'+s.token+'">הסר</button></div>';}):'<div class="empty">עוד אין תלמידים</div>')+'</div>';
+      return '<div class="li stu"><div class="row"><div><b>'+esc(s.name)+'</b><div class="muted"><bdi dir="ltr">'+esc(s.phone)+'</bdi></div></div><button class="lnk" data-rm="'+s.token+'">הסר</button></div>'+
+      '<div class="row"><select class="mini" data-slot="'+s.token+'" aria-label="שיעור קבוע">'+S.slots.map(function(x){return '<option value="'+x.id+'"'+(x.id===s.slot?' selected':'')+'>'+x.day+' '+x.part+'</option>';}).join('')+'</select>'+
+      '<span class="cr"><span class="muted">השלמות</span><span class="qty"><button data-a="bonus" data-t="'+s.token+'" data-d="-1" aria-label="להוריד השלמה אחת">−</button><b>'+s.credits+'</b><button data-a="bonus" data-t="'+s.token+'" data-d="1" aria-label="להוסיף השלמה אחת">+</button></span></span></div></div>';}):'<div class="empty">עוד אין תלמידים</div>')+'</div>';
   }else{
     body='<div class="card"><h2>קישור הרשמה אישי</h2><div class="muted" style="margin-bottom:8px">כל תלמיד/ה מקבל/ת קישור משלו/ה. רק מי שיש לו קישור יכול להירשם.</div>'+
       (S.hasUrl?'':'<div class="notice">צריך קודם לפרסם את האפליקציה (Deploy) כדי שיהיו קישורים.</div>')+
       '<div class="field"><label>שם התלמיד/ה (לזיהוי שלך)</label><input id="invLabel" maxlength="40"></div><div class="field"><label>שיעור קבוע</label><select id="invSlot"><option value="">התלמיד/ה בוחר/ת</option>'+S.slots.map(function(x){return '<option value="'+x.id+'">'+x.day+' '+x.part+' · '+x.from+'</option>';}).join('')+'</select></div><button class="btn pri" id="invNew" style="width:100%">יצירת קישור</button></div>'+
       '<div class="card"><h2>קישור אישי למורה</h2><div class="muted" style="margin-bottom:8px">מורה רואה את כל הסדנאות (לצפייה בלבד). מוסיפים מורה ומעתיקים לה את הקישור.</div>'+
-      '<div class="field"><label>שם המורה</label><input id="tlName" maxlength="40"></div><div class="field"><label>טלפון (לא חובה)</label><input id="tlPhone" inputmode="tel" maxlength="20"></div><button class="btn pri" id="tlNew" style="width:100%">הוספת מורה</button>'+
+      '<div class="field"><label>שם המורה</label><input id="tlName" maxlength="40"></div><div class="field"><label>טלפון (לא חובה)</label><input id="tlPhone" inputmode="tel" maxlength="20"></div><button class="btn pri" id="tlNew" style="width:100%;margin-bottom:12px">הוספת מורה</button>'+
       (S.teachers||[]).map(function(t){return '<div class="li"><b>'+esc(t.name)+'</b>'+(t.link?'<button class="mini" data-tcopy="'+esc(t.link)+'">העתקת קישור</button>':'')+'</div>';}).join('')+'</div>'+
       '<div class="card"><h2>קישורים</h2>'+(S.invites.length?byGroup(S.invites.slice().sort(function(a,b){return (a.label||'').localeCompare(b.label||'','he');}),function(i){return i.grp;},function(i){var wa='https://wa.me/?text='+encodeURIComponent(fill(S.set.hello,{'שם':i.label||'','שיעור':i.slot?slotName(i.slot):'','קישור':i.link}));
         return '<div class="req"><div class="row"><b>'+esc(i.label||'ללא שם')+(i.slot?' <span class="tag mine">'+esc(slotName(i.slot))+'</span>':'')+'</b><span class="tag'+(i.used?' ok':'')+'">'+(i.used?'בשימוש':'לא נוצל')+'</span></div>'+
         (i.link?'<input class="link" readonly value="'+esc(i.link)+'" onclick="this.select()">':'')+
-        '<div class="acts">'+(i.link?'<a class="btn ok" style="text-align:center;text-decoration:none" target="_blank" href="'+esc(wa)+'">שליחה בוואטסאפ</a>':'<span></span>')+''+(i.used?'<button class="btn" data-a="invRelease" data-t="'+i.token+'">שחרור קישור</button>':'')+'<button class="btn" data-a="revoke" data-t="'+i.token+'">ביטול קישור</button></div></div>';}):'<div class="empty">עוד לא נוצרו קישורים</div>')+'</div>';
+        '<div class="acts">'+(i.link?'<a class="btn ok" style="text-align:center;text-decoration:none" target="_blank" href="'+esc(wa)+'">שליחה בוואטסאפ</a>':'')+''+(i.used?'<button class="btn" data-a="invRelease" data-t="'+i.token+'">שחרור קישור</button>':'')+'<button class="btn del" data-a="revoke" data-t="'+i.token+'">ביטול קישור</button></div></div>';}):'<div class="empty">עוד לא נוצרו קישורים</div>')+'</div>';
   }
   var tr=S.trash||[];
   if(tr.length)body+='<details class="card"><summary><b>נמחקו לאחרונה ('+tr.length+')</b></summary><div class="muted" style="margin:6px 0">אפשר להחזיר עד 30 יום אחרי המחיקה</div>'+tr.map(function(x){var d=new Date(x.at);return '<div class="li"><span>'+esc(x.label)+' <span class="muted">· '+d.getDate()+'.'+(d.getMonth()+1)+'</span></span><button class="mini" data-undo="'+x.id+'">החזרה</button></div>';}).join('')+'</details>';
@@ -314,23 +322,23 @@ function teacherPageView(){
 }
 function weekTeacher(l){
   var T=S.teachers||[];if(!T.length)return '';
-  var opts='<option value="">'+(l.regular?'קבוע: '+esc(l.regular):'אין מורה קבוע')+'</option>'+T.map(function(t){return '<option value="'+t.id+'"'+(t.id===l.sub?' selected':'')+'>מחליף/ה: '+esc(t.name)+'</option>';}).join('');
-  return '<div class="row" style="margin-top:8px"><span class="teach">מורה: <b>'+esc(l.teacher||'—')+'</b>'+(l.sub?' <span class="tag wait">מחליף/ה</span>':'')+'</span>'+
-    (l.ended?'':'<select class="sub" data-sub="'+l.key+'" aria-label="מחליף לשיעור הזה">'+opts+'</select>')+'</div>';
+  var opts='<option value="">'+(l.regular?esc(l.regular):'אין מורה קבוע')+'</option>'+T.map(function(t){return '<option value="'+t.id+'"'+(t.id===l.sub?' selected':'')+'>מחליף/ה: '+esc(t.name)+'</option>';}).join('');
+  return '<div class="row tline"><span class="teach">מורה'+(l.ended?': <b>'+esc(l.teacher||'—')+'</b>':'')+'</span>'+
+    (l.ended?'':'<select class="sub" data-sub="'+l.key+'" aria-label="מי מלמד בשיעור הזה">'+opts+'</select>')+'</div>';
 }
 function teachersView(){
   var T=S.teachers||[],e=tcEdit&&tcEdit!=='new'?(T.filter(function(t){return t.id===tcEdit;})[0]||{}):{};
-  var grid='<div class="card"><h2>מי מלמד באיזה שיעור</h2><div class="muted" style="margin-bottom:6px">לוחצים על שם כדי לשבץ או להוריד. אפשר כמה מורים באותו שיעור. מחליף לשיעור אחד בוחרים בלשונית "השבוע".</div>'+
+  var grid='<div class="card"><h2>מי מלמד באיזה שיעור</h2><div class="muted" style="margin-bottom:6px">לוחצים על שם כדי לשבץ או להוריד. אפשר כמה מורים באותו שיעור. מחליף לשיעור אחד בוחרים במסך "היום".</div>'+
     S.slots.map(function(s){return '<div class="li" style="display:block"><div class="row"><b>'+s.day+' '+s.part+'</b><span class="when">'+tm(s)+'</span></div><div>'+
       (T.length?T.map(function(t){var on=t.slots.indexOf(s.id)>=0;return '<button class="chip'+(on?' on':'')+'" data-tsl="'+s.id+'" data-tid="'+t.id+'" data-on="'+(on?0:1)+'">'+(on?'✓ ':'')+esc(t.name)+'</button>';}).join(''):'<span class="muted">קודם מוסיפים מורה</span>')+'</div></div>';}).join('')+'</div>';
   var form=tcEdit?'<div class="card" id="tcForm"><h2>'+(tcEdit==='new'?'מורה חדש/ה':'עריכת מורה')+'</h2>'+
       '<div class="field"><label>שם</label><input id="tcName" maxlength="40" value="'+esc(e.name||'')+'"></div>'+
       '<div class="field"><label>טלפון (לא חובה)</label><input id="tcPhone" inputmode="tel" maxlength="20" value="'+esc(e.phone||'')+'"></div>'+
-      '<div class="acts"><button class="btn pri" id="tcSave">'+(tcEdit==='new'?'הוספה':'שמירה')+'</button><button class="btn" id="tcCancel">ביטול</button>'+(tcEdit!=='new'?'<button class="btn" id="tcDel">מחיקת המורה</button>':'')+'</div></div>'
-    :'<button class="btn pri" id="tcNew" style="width:100%;margin:0 0 10px">+ הוספת מורה</button>';
+      '<div class="acts"><button class="btn pri" id="tcSave">'+(tcEdit==='new'?'הוספה':'שמירה')+'</button><button class="btn" id="tcCancel">ביטול</button>'+(tcEdit!=='new'?'<button class="btn del" id="tcDel">מחיקת המורה</button>':'')+'</div></div>'
+    :'<button class="btn pri" id="tcNew" style="width:100%;margin:16px 0 10px">+ הוספת מורה</button>';
   var list='<div class="card"><h2>מורים ('+T.length+')</h2>'+(T.length?T.map(function(t){
-    return '<div class="li"><div style="flex:1;min-width:140px"><b>'+esc(t.name)+'</b><div class="muted">'+(t.phone?esc(t.phone)+' · ':'')+(t.slots.length?t.slots.map(slotName).join(', '):'בלי שיעור קבוע')+'</div></div>'+(t.link?'<button class="mini" data-tcopy="'+esc(t.link)+'">העתקת קישור</button> ':'')+'<button class="mini" data-tced="'+t.id+'">עריכה</button></div>';}).join(''):'<div class="empty">עוד אין מורים</div>')+'</div>';
-  return grid+form+list;
+    return '<div class="li"><div style="flex:1;min-width:140px"><b>'+esc(t.name)+'</b><div class="muted">'+(t.phone?esc(t.phone)+' · ':'')+(t.slots.length?t.slots.map(slotName).join(', '):'בלי שיעור קבוע')+'</div></div><span class="pair">'+(t.link?'<button class="mini" data-tcopy="'+esc(t.link)+'">העתקת קישור</button> ':'')+'<button class="mini" data-tced="'+t.id+'">עריכה</button></span></div>';}).join(''):'<div class="empty">עוד אין מורים</div>')+'</div>';
+  return tcEdit?grid+form+list:grid+list+form;
 }
 function bindTeachers(act){
   document.querySelectorAll('[data-tsl]').forEach(function(b){b.onclick=function(){act('tchSlot',{id:b.dataset.tid,slot:b.dataset.tsl,on:b.dataset.on==='1'});};});
@@ -387,12 +395,12 @@ function payKeysCard(){
     '<div class="field"><label>ID</label><input id="pkId" dir="ltr" autocomplete="off"></div>'+
     '<div class="field"><label>Secret</label><input id="pkSecret" type="password" dir="ltr" autocomplete="off"></div>'+
     '<label class="chk"><input type="checkbox" id="pkSandbox"> חשבון ניסיון (Sandbox) – רק לבדיקות</label>'+
-    '<div class="acts"><button class="btn pri" id="pkSave">חיבור</button>'+(S.pay.connected?'<button class="btn" id="pkCancel">ביטול</button>':'<span></span>')+'</div></div>';
+    '<div class="acts"><button class="btn pri" id="pkSave">חיבור</button>'+(S.pay.connected?'<button class="btn" id="pkCancel">ביטול</button>':'')+'</div></div>';
 }
 function payView(){
   var P=S.pay;if(!P)return '<div class="card"><div class="empty">טוען…</div></div>';
   payMonth=P.month;
-  var head='<div class="card pay"><div class="mon"><button data-pm="-1" aria-label="חודש קודם">→</button><b>'+esc(P.label)+'</b><button data-pm="1" aria-label="חודש הבא">←</button></div>'+
+  var head='<div class="card pay"><div class="mon"><button data-pm="-1" aria-label="חודש קודם"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.500 5l7 7-7 7"/></svg></button><b>'+esc(P.label)+'</b><button data-pm="1" aria-label="חודש הבא"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.500 5l-7 7 7 7"/></svg></button></div>'+
     '<div class="row"><span class="muted">מחיר לשיעור (כולל מע"מ)</span><span class="row" style="gap:6px"><input class="pn" style="width:70px" id="payPrice" inputmode="decimal" value="'+P.price+'"> ₪ <button class="mini" id="payPriceSave">שמירה</button></span></div></div>';
   var msg=P.msg?'<div class="notice msg">'+esc(P.msg)+'</div>':'';
   var keys=(!P.connected||payKeyForm)?payKeysCard():'<div class="muted" style="margin:0 4px 10px">מחובר ל-Morning ✓'+(P.sandbox?' (חשבון ניסיון)':'')+' · <button class="mini" id="pkOpen">החלפת מפתח</button></div>';
@@ -470,9 +478,8 @@ function stockOrderCard(){
 }
 function stockRow(r){
   return '<div class="stk'+(r.low?' low':'')+'" id="stk_'+r.id+'"><div class="nm"><b>'+esc(r.name)+'</b>'+
-    '<div class="muted">'+(r.min>0?'מינימום '+nfmt(r.min)+(r.unit?' '+esc(r.unit):''):'בלי מינימום')+(r.note?' · '+esc(r.note):'')+'</div></div>'+
-    '<div class="qty"><button data-std="'+r.id+'" data-d="-1" aria-label="פחות">−</button><input data-stq="'+r.id+'" inputmode="decimal" value="'+nfmt(r.qty)+'"><button data-std="'+r.id+'" data-d="1" aria-label="יותר">+</button></div>'+
-    '<span class="unit">'+esc(r.unit||'')+'</span><button class="mini" data-sted="'+r.id+'">עריכה</button></div>';
+    '<div class="muted">'+(r.unit?esc(r.unit)+' · ':'')+(r.min>0?'מינימום '+nfmt(r.min):'בלי מינימום')+(r.note?' · '+esc(r.note):'')+'</div><button class="lnk" data-sted="'+r.id+'">עריכה</button></div>'+
+    '<div class="qty"><button data-std="'+r.id+'" data-d="-1" aria-label="פחות">−</button><input data-stq="'+r.id+'" inputmode="decimal" value="'+nfmt(r.qty)+'"><button data-std="'+r.id+'" data-d="1" aria-label="יותר">+</button></div></div>';
 }
 function stockList(){
   var L=S.stock||[];if(!L.length)return '<div class="card"><div class="empty">עוד אין פריטים. מוסיפים פריט ראשון למעלה.</div></div>';
@@ -483,7 +490,7 @@ function stockList(){
 function stockForm(){
   var e=stEdit?(stockItem(stEdit)||{}):{};
   var cats={};(S.stock||[]).forEach(function(r){if(r.cat)cats[r.cat]=1;});
-  if(!stEdit&&!stForm)return '<button class="btn pri" id="stOpen" style="width:100%;margin:0 0 10px">+ הוספת פריט למלאי</button>';
+  if(!stEdit&&!stForm)return '<button class="btn" id="stOpen" style="width:100%;margin:16px 0 10px">+ הוספת פריט למלאי</button>';
   return '<div class="card" id="stFormCard"><h2>'+(stEdit?'עריכת פריט':'הוספת פריט')+'</h2>'+
     '<div class="field"><label>שם הפריט</label><input id="stName" maxlength="60" placeholder="למשל: פלדספר" value="'+esc(e.name||'')+'"></div>'+
     '<div class="two"><div class="field"><label>כמות עכשיו</label><input id="stQty" inputmode="decimal" value="'+esc(e.qty!=null?nfmt(e.qty):'')+'"></div>'+
@@ -524,7 +531,7 @@ function recipeForm(){
 }
 function recipesView(){
   var R=S.recipes||[];
-  return '<h2 style="font-size:15px;margin:16px 4px 8px">מתכוני גלזורות</h2>'+(rcEdit?recipeForm():'<button class="btn" id="rcNew" style="width:100%;margin:0 0 10px">+ מתכון חדש</button>')+
+  return '<h2 style="margin:28px 0 14px">מתכוני גלזורות</h2>'+(rcEdit?recipeForm():'<button class="btn" id="rcNew" style="width:100%;margin:0 0 10px">+ מתכון חדש</button>')+
     (R.length?R.map(recipeCard).join(''):(rcEdit?'':'<div class="card"><div class="empty">עוד אין מתכונים. מתכון מוריד את כל החומרים מהמלאי בלחיצה אחת כשמכינים גלזורה.</div></div>'));
 }
 function stockView(){
@@ -704,7 +711,15 @@ function bindAdmin(){bindAdmin0();if(tab==='home')foldPast();
   if(tab==='ws'&&!wsEdit&&!wsCopy){var c=document.querySelector('#app>.card'),d=document.createElement('details');d.className='new-ws';d.innerHTML='<summary>פתיחת סדנה חדשה</summary>';c.before(d);d.appendChild(c);if(!S.workshops.length)d.open=true;}if(tab==='set')bindSettings();
   document.querySelectorAll('.dock [data-tab],.pills [data-tab]').forEach(function(b){var go=b.onclick;b.onclick=function(){go();window.scrollTo(0,0);};});}
 /* boot: the server already sent the first state with the page */
-if(BOOT.state){week=BOOT.week||0;setState(BOOT.state);}
+/* the page opened from saved data: show it at once, then swap in fresh data unless the person already did something */
+function freshen(){
+  var first=S,w=week,typed=false,t=function(){typed=true;};document.addEventListener('input',t);document.addEventListener('change',t);
+  var a=ADMIN?['adminState',BOOT.admin,w]:BOOT.tch?['teacherState',BOOT.tch]:BOOT.token?['studentState',BOOT.token]:BOOT.ws?['wsPublicState',BOOT.ws]:null;if(!a)return;
+  var r=google.script.run.withSuccessHandler(function(n){document.removeEventListener('input',t);document.removeEventListener('change',t);
+    if(S!==first||week!==w||typed||payMonth||JSON.stringify(n)===JSON.stringify(first))return;var y=window.scrollY;setState(n);window.scrollTo(0,y);}).withFailureHandler(function(){});
+  r[a[0]].apply(r,a.slice(1));
+}
+if(BOOT.state){week=BOOT.week||0;setState(BOOT.state);if(BOOT.old)freshen();}
 else if(ADMIN)call('adminState',[BOOT.admin,0],setState);
 else if(BOOT.tch)call('teacherState',[BOOT.tch],setState);
 else if(BOOT.token)call('studentState',[BOOT.token],setState);
